@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <title>Chat</title>
+    <style>
+        body {
+            margin: 0;
+            padding-bottom: 3rem;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        
+        .form {
+            background: black;
+            position: fixed;
+            left: 0;
+            right: 0;
+            height: 3rem;
+            box-sizing: border-box;
+        }
+        .form:first-of-type {
+            border-top: white 1px solid;
+        }
+        .form:not(:last-of-type){
+            border-bottom: #5c5c5c 1px solid;
+        }
+        .input {
+            background-color: black;
+            color: white;
+            border: none;
+            border-radius: 0;
+            margin: 0;
+            padding: 0 1rem;
+            width: 100%;
+            height: 100%;
+        }
+
+        #msgform {
+            bottom: 0;
+        }
+        #msginput:focus {
+            outline: none;
+        }
+
+        #nickform {
+            bottom: 3rem;
+        }
+        #nickinput:focus {
+            outline: none;
+        }
+
+        #messages {
+            background-color: black;
+            list-style-type: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            margin: 0;
+            padding: 0;
+            height: calc(100vh - 6rem);
+            overflow-y: scroll;
+            color: white;
+        }
+        #messages>li {
+            padding: 0.5rem 1rem;
+            border-bottom: #5c5c5c 1px solid;
+        }
+        .system + .message{
+            border-top: #5c5c5c 1px solid;
+        }
+        #messages>li.system {
+            color: grey;
+            font-style: italic;
+            text-align: center;
+            font-size: 0.9em;
+            border: none;
+        }
+        .nickname {
+            font-weight: bold; 
+            margin-right: 0.4em;
+        }
+
+    </style>
+</head>
+
+<body>
+    <div id="interface">
+        <ul id="messages"></ul>
+        <form id="nickform" class="form">
+            <input id="nickinput" class="input" autocomplete="off" maxlength="32" placeholder="Nickname" />
+        </form>
+        <form id="msgform" class="form">
+            <input id="msginput" class="input" autocomplete="off" maxlength="5000" placeholder="Send a message [ENTER]"/>
+        </form>
+    </div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        let counter = 0;
+
+        const socket = io({
+            auth: {
+                serverOffset: 0,
+                username: localStorage.getItem('nickname') || '',
+            },
+            ackTimeout: 10000,
+            retries: 3,
+        });
+
+        const messageForm = document.getElementById('msgform');
+        const messageInput = document.getElementById('msginput');
+        const messages = document.getElementById('messages');
+        const nicknameForm = document.getElementById('nickform');
+        const nicknameInput = document.getElementById('nickinput');
+
+        //recieve nickname
+        socket.on('nickname', (name) => {
+            socket.auth.username = name;
+            localStorage.setItem('nickname', name);
+            nicknameInput.value = name;
+        });
+
+        nicknameForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = nicknameInput.value.trim();
+            //skip if unchanged
+            if (name && name === socket.auth.username) return;
+
+            messageInput.focus();
+
+            //send nickname if changed
+            socket.emit('set nickname', name, (err, res) => {
+                if (err) {
+                    alert('Request timed out. Please try again.');
+                    nicknameInput.value = socket.auth.username;
+                    return;
+                }
+                if (res?.ok) {
+                    socket.auth.username = res.username;
+                    localStorage.setItem('nickname', res.username);
+                    nicknameInput.value = res.username;
+                } else {
+                    alert(res?.error || 'Could not change nickname');
+                    nicknameInput.value = socket.auth.username;
+                }
+            });
+        });
+
+        //send message
+        messageForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (messageInput.value) {
+                const clientOffset = `${socket.id}-${counter++}`;
+                socket.emit('chat message', messageInput.value, clientOffset);
+                messageInput.value = '';
+            }
+        });
+
+        //recieve message
+        socket.on('chat message', (msg, serverOffset, username) => {
+            const item = document.createElement('li');
+            item.className = 'message';
+
+            const nameEl = document.createElement('span');
+            nameEl.className = 'nickname';
+            nameEl.textContent = username || 'Anonymous';
+
+            const textEl = document.createElement('span');
+            textEl.textContent = msg;
+
+            item.append(nameEl, ' ', textEl);
+            messages.appendChild(item);
+            messages.scrollTop = messages.scrollHeight;
+            socket.auth.serverOffset = serverOffset;
+        });
+
+        //recieve system message
+        socket.on('system message', (text, serverOffset) => {
+            const item = document.createElement('li');
+            item.className = 'system';
+            item.textContent = text;
+            messages.appendChild(item);
+            messages.scrollTop = messages.scrollHeight;
+            if (typeof serverOffset === 'number') {
+                socket.auth.serverOffset = serverOffset;
+            }
+        });
+    </script>
+</body>
+
+</html>
